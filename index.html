@@ -17,6 +17,9 @@
     <link rel="manifest" href="manifest.json" />
     <meta name="theme-color" content="#2563EB" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Knowledge Base" />
     <link rel="apple-touch-icon" href="icons/icon-192.svg" />
 
     <script
@@ -48,16 +51,46 @@
     <script src="https://cdn.jsdelivr.net/npm/marked-katex-extension/lib/index.umd.js"></script>
 
     <script>
-      if ("serviceWorker" in navigator) {
-        navigator.serviceWorker
-          .register("sw.js")
-          .then(() => console.log("✓ Service worker registered"))
-          .catch((err) => console.warn("✗ SW registration failed", err));
+      window.__kbSwState = {
+        supported: "serviceWorker" in navigator,
+        ready: false,
+        updateAvailable: false,
+        registration: null,
+      };
+      if ("serviceWorker" in navigator && location.protocol !== "file:") {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker
+            .register("./sw.js", { scope: "./" })
+            .then((reg) => {
+              window.__kbSwState.registration = reg;
+              window.__kbSwState.ready = Boolean(
+                navigator.serviceWorker.controller || reg.active
+              );
+              window.dispatchEvent(new CustomEvent("kb-sw-change"));
+
+              reg.addEventListener("updatefound", () => {
+                const newWorker = reg.installing;
+                if (!newWorker) return;
+                newWorker.addEventListener("statechange", () => {
+                  if (newWorker.state === "activated") {
+                    window.__kbSwState.ready = true;
+                    window.__kbSwState.updateAvailable = Boolean(
+                      navigator.serviceWorker.controller
+                    );
+                    window.dispatchEvent(new CustomEvent("kb-sw-change"));
+                  }
+                });
+              });
+              console.log("✓ Service worker registered");
+            })
+            .catch((err) => console.warn("✗ SW registration failed", err));
+        });
       }
     </script>
 
     <script>
-      tailwind.config = {
+      if (window.tailwind) {
+        tailwind.config = {
         theme: {
           extend: {
             colors: {
@@ -135,7 +168,8 @@
             },
           },
         },
-      };
+        };
+      }
     </script>
 
     <style>
@@ -280,8 +314,71 @@
         background: var(--accent, #2563eb);
         color: var(--accent-fg, #fff);
         border-radius: 3px;
-        padding: 0 2px;
-        font-weight: bold;
+        padding: 0 3px;
+        font-weight: 600;
+      }
+      .kb-block-pulse {
+        animation: kbPulse 1.6s ease-out;
+        border-radius: 12px;
+      }
+      @keyframes kbPulse {
+        0% {
+          box-shadow: 0 0 0 3px var(--accent);
+        }
+        100% {
+          box-shadow: 0 0 0 0 transparent;
+        }
+      }
+      .prose :not(pre) > code {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 0.375rem;
+        padding: 0.125rem 0.375rem;
+        font-weight: 500;
+      }
+      .prose :not(pre) > code::before,
+      .prose :not(pre) > code::after {
+        content: none;
+      }
+      .prose pre {
+        position: relative;
+        border: 1px solid var(--border);
+        border-radius: 0.75rem;
+        overflow-x: auto;
+      }
+      .prose blockquote {
+        border-left-color: var(--accent);
+        background: var(--surface);
+        padding: 0.5rem 1rem;
+        border-radius: 0 0.5rem 0.5rem 0;
+      }
+      .kb-table-wrap {
+        overflow-x: auto;
+        border: 1px solid var(--border);
+        border-radius: 0.75rem;
+        margin: 1rem 0;
+      }
+      .kb-table-wrap table {
+        margin: 0;
+      }
+      .kb-copy-btn {
+        position: absolute;
+        top: 0.5rem;
+        right: 0.5rem;
+        font-size: 0.75rem;
+        padding: 0.25rem 0.5rem;
+        border-radius: 0.375rem;
+        background: var(--bg);
+        color: var(--muted);
+        border: 1px solid var(--border);
+        cursor: pointer;
+        opacity: 0.75;
+        transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      }
+      .kb-copy-btn:hover {
+        opacity: 1;
+        color: var(--text);
+        border-color: var(--accent);
       }
     </style>
   </head>
@@ -291,22 +388,50 @@
   >
     <div id="root"></div>
 
-    <script type="text/babel">
-      mermaid.initialize({ startOnLoad: false, theme: "default" });
+    <script>
+      window.addEventListener("DOMContentLoaded", () => {
+        setTimeout(() => {
+          const root = document.getElementById("root");
+          if (
+            root &&
+            !root.hasChildNodes() &&
+            (!window.React || !window.ReactDOM || !window.Babel)
+          ) {
+            root.innerHTML =
+              '<div style="font-family:system-ui,-apple-system,sans-serif;max-width:460px;margin:5rem auto;padding:2rem;border-radius:16px;border:1px solid #e5e7eb;background:#f9fafb;color:#111827;text-align:center;">' +
+              '<h2 style="margin:0 0 0.75rem;font-size:1.25rem;font-weight:700;">Offline &amp; Not Cached Yet</h2>' +
+              '<p style="margin:0 0 1.25rem;color:#6b7280;font-size:0.95rem;line-height:1.5;">This app needs one online visit to cache its libraries for offline use. Please reconnect to the internet and reload.</p>' +
+              '<button onclick="location.reload()" style="padding:0.6rem 1.2rem;border-radius:10px;border:none;background:#2563eb;color:#fff;font-weight:600;cursor:pointer;">Retry</button>' +
+              "</div>";
+          }
+        }, 1500);
+      });
+    </script>
 
-      const renderer = new marked.Renderer();
-      const originalCode = renderer.code.bind(renderer);
-      renderer.code = function ({ text, lang, escaped }) {
-        if (lang === "mermaid") {
-          return `<div class="mermaid">${text}</div>`;
+    <script type="text/babel">
+      if (window.mermaid) {
+        mermaid.initialize({ startOnLoad: false, theme: "default" });
+      }
+
+      if (window.marked) {
+        const renderer = new marked.Renderer();
+        const originalCode = renderer.code.bind(renderer);
+        renderer.code = function ({ text, lang, escaped }) {
+          if (lang === "mermaid") {
+            return `<div class="mermaid">${text}</div>`;
+          }
+          return originalCode({ text, lang, escaped });
+        };
+        marked.setOptions({ renderer });
+        if (typeof markedKatex === "function") {
+          marked.use(
+            markedKatex({
+              throwOnError: false, // Prevents the page from crashing if there is a math syntax error
+              displayMode: false, // Ensures standard $math$ renders inline with text
+            }),
+          );
         }
-        return originalCode({ text, lang, escaped });
-      };
-      marked.setOptions({ renderer });
-      marked.use(markedKatex({
-        throwOnError: false, // Prevents the page from crashing if there is a math syntax error
-        displayMode: false   // Ensures standard $math$ renders inline with text
-      }));
+      }
 
       const { useState, useEffect, useRef, useMemo } = React;
 
@@ -518,9 +643,51 @@
         );
       };
 
+      const escapeRegExp = (str) =>
+        str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+      const HighlightText = ({ text, query }) => {
+        if (!query || !text) return <>{text}</>;
+        const safe = escapeRegExp(query);
+        const parts = String(text).split(new RegExp(`(${safe})`, "gi"));
+        return (
+          <>
+            {parts.map((part, idx) =>
+              part.toLowerCase() === query.toLowerCase() ? (
+                <span key={idx} className="kb-search-highlight">
+                  {part}
+                </span>
+              ) : (
+                <React.Fragment key={idx}>{part}</React.Fragment>
+              ),
+            )}
+          </>
+        );
+      };
+
+      const QUICK_ICONS = [
+        "book",
+        "file-text",
+        "code",
+        "terminal",
+        "cpu",
+        "database",
+        "globe",
+        "lightbulb",
+        "folder",
+        "rocket",
+        "sparkles",
+        "layers",
+        "check-square",
+        "bookmark",
+        "compass",
+        "wrench",
+      ];
+
       const Icon = ({ name, size = 16, className = "" }) => {
         const pascalName = toPascalCase(name);
-        const iconData = lucide.icons[pascalName] || lucide.icons.Circle;
+        const iconsMap = window.lucide && window.lucide.icons ? window.lucide.icons : {};
+        const iconData = iconsMap[pascalName] || iconsMap.Circle;
         const svgString = iconData
           ? `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${className}">${iconData
               .map(
@@ -534,56 +701,120 @@
         return (
           <span
             dangerouslySetInnerHTML={{ __html: svgString }}
-            className="flex items-center justify-center inline-block"
+            className="flex items-center justify-center inline-block shrink-0"
           />
         );
       };
 
-      const MarkdownViewer = ({ content, fontSizeClass }) => {
+      const MarkdownViewer = ({ content, fontSizeClass, themeKey }) => {
         const ref = useRef(null);
+        const html = useMemo(() => {
+          try {
+            return window.marked ? marked.parse(content || "") : (content || "");
+          } catch (e) {
+            return `<pre>${content || ""}</pre>`;
+          }
+        }, [content]);
+
         useEffect(() => {
-          if (ref.current) {
-            Prism.highlightAllUnder(ref.current);
+          const el = ref.current;
+          if (!el) return;
+
+          if (window.Prism) {
+            try {
+              Prism.highlightAllUnder(el);
+            } catch (e) {}
+          }
+
+          // Wrap tables for mobile horizontal scrolling
+          el.querySelectorAll("table").forEach((table) => {
+            if (table.parentElement?.classList.contains("kb-table-wrap")) return;
+            const wrapper = document.createElement("div");
+            wrapper.className = "kb-table-wrap";
+            table.parentNode.insertBefore(wrapper, table);
+            wrapper.appendChild(table);
+          });
+
+          // Add copy buttons to code blocks
+          el.querySelectorAll("pre").forEach((pre) => {
+            if (pre.querySelector(".kb-copy-btn")) return;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "kb-copy-btn";
+            btn.textContent = "Copy";
+            btn.addEventListener("click", async () => {
+              const codeText = pre.querySelector("code")?.innerText || pre.innerText;
+              try {
+                await navigator.clipboard.writeText(codeText);
+                btn.textContent = "Copied!";
+                setTimeout(() => {
+                  btn.textContent = "Copy";
+                }, 1500);
+              } catch (err) {
+                btn.textContent = "Failed";
+                setTimeout(() => {
+                  btn.textContent = "Copy";
+                }, 1500);
+              }
+            });
+            pre.appendChild(btn);
+          });
+
+          const mermaidNodes = el.querySelectorAll(".mermaid");
+          if (window.mermaid && mermaidNodes.length > 0) {
+            mermaidNodes.forEach((n) => n.removeAttribute("data-processed"));
             setTimeout(() => {
               mermaid
-                .run()
+                .run({ nodes: mermaidNodes })
                 .catch((err) => console.error("Mermaid error:", err));
             }, 0);
           }
-        }, [content]);
+        }, [html, themeKey]);
+
         return (
           <div
             ref={ref}
             className={`prose max-w-none text-t-text prose-headings:text-t-text prose-strong:text-t-text prose-code:text-t-accent prose-a:text-t-accent ${fontSizeClass}`}
-            dangerouslySetInnerHTML={{ __html: marked.parse(content) }}
+            dangerouslySetInnerHTML={{ __html: html }}
           />
         );
       };
 
-      const GraphView = ({ topics, activeTopicId, onNodeClick }) => {
+      const GraphView = ({ topics, activeTopicId, onNodeClick, themeKey }) => {
         const containerRef = useRef(null);
+        const onNodeClickRef = useRef(onNodeClick);
+        onNodeClickRef.current = onNodeClick;
 
-        useEffect(() => {
-          if (!containerRef.current) return;
+        const [direction, setDirection] = useState(() =>
+          typeof window !== "undefined" && window.innerWidth < 768 ? "TD" : "LR",
+        );
+        const [zoom, setZoom] = useState(1);
+        const [isExpanded, setIsExpanded] = useState(false);
+        const baseSizeRef = useRef({ width: 0, height: 0 });
 
-          window.handleGraphNodeClick = (id) => {
-            onNodeClick(id);
-          };
-
-          let markup = "flowchart LR\n";
+        const { markup, nodeKeyToId } = useMemo(() => {
+          let m = `flowchart ${direction}\n`;
+          const keyMap = {};
+          const safeNodeId = (id) =>
+            "n_" + String(id).replace(/[^a-zA-Z0-9_]/g, "_");
 
           const buildGraph = (nodes, parentId = null) => {
             nodes.forEach((node) => {
-              const safeTitle = node.title.replace(/["\\[\]()]/g, "");
-              markup += `  ${node.id}["${safeTitle}"]\n`;
-              markup += `  click ${node.id} "javascript:window.handleGraphNodeClick('${node.id}')"\n`;
+              if (!node) return;
+              const nodeKey = safeNodeId(node.id);
+              keyMap[nodeKey] = node.id;
+              const safeTitle = (node.title || "Untitled").replace(
+                /["\\[\]()]/g,
+                "",
+              );
+              m += `  ${nodeKey}["${safeTitle}"]\n`;
 
               if (node.id === activeTopicId) {
-                markup += `  style ${node.id} stroke:#3b82f6,stroke-width:4px\n`;
+                m += `  style ${nodeKey} stroke:#3b82f6,stroke-width:3px\n`;
               }
 
               if (parentId) {
-                markup += `  ${parentId} --> ${node.id}\n`;
+                m += `  ${safeNodeId(parentId)} --> ${nodeKey}\n`;
               }
 
               if (node.children && node.children.length > 0) {
@@ -593,38 +824,192 @@
           };
 
           buildGraph(topics);
+          return { markup: m, nodeKeyToId: keyMap };
+        }, [topics, activeTopicId, direction]);
 
-          try {
-            containerRef.current.innerHTML = "";
-            mermaid
-              .render("mermaid-graph-view", markup)
-              .then((result) => {
-                if (containerRef.current) {
-                  containerRef.current.innerHTML = result.svg;
-                }
-              })
-              .catch((e) => {
-                containerRef.current.innerHTML = `<div class="p-4 text-red-500 bg-red-100/10 rounded-lg">Graph Render Error: ${e.message}</div>`;
-              });
-          } catch (err) {
-            console.error("Mermaid render error:", err);
+        const applySvgZoom = (nextZoom) => {
+          if (!containerRef.current) return;
+          const svg = containerRef.current.querySelector("svg");
+          if (!svg) return;
+          const { width, height } = baseSizeRef.current;
+          if (width > 0 && height > 0) {
+            svg.style.width = `${Math.round(width * nextZoom)}px`;
+            svg.style.height = `${Math.round(height * nextZoom)}px`;
+            svg.style.maxWidth = "none";
+          }
+        };
+
+        useEffect(() => {
+          applySvgZoom(zoom);
+        }, [zoom]);
+
+        useEffect(() => {
+          if (!isExpanded) return;
+          const onKey = (e) => {
+            if (e.key === "Escape") setIsExpanded(false);
+          };
+          window.addEventListener("keydown", onKey);
+          return () => window.removeEventListener("keydown", onKey);
+        }, [isExpanded]);
+
+        useEffect(() => {
+          let cancelled = false;
+          const el = containerRef.current;
+          if (!el) return;
+          if (!window.mermaid) {
+            el.innerHTML =
+              '<div class="p-4 text-t-muted text-sm">Diagram renderer unavailable offline.</div>';
+            return;
           }
 
-          return () => {
-            delete window.handleGraphNodeClick;
-          };
-        }, [topics, activeTopicId, onNodeClick]);
+          const renderId = "mermaid-graph-view-" + Math.random().toString(36).slice(2, 9);
+          mermaid
+            .render(renderId, markup)
+            .then((result) => {
+              if (cancelled || !containerRef.current) return;
+              containerRef.current.innerHTML = result.svg;
 
-        // Using scoped styles instead of classDef var() solves the syntax error entirely.
+              const svg = containerRef.current.querySelector("svg");
+              if (svg) {
+                const viewBox = svg.viewBox && svg.viewBox.baseVal;
+                const rect = svg.getBoundingClientRect();
+                const baseW =
+                  (viewBox && viewBox.width > 0 ? viewBox.width : rect.width) ||
+                  400;
+                const baseH =
+                  (viewBox && viewBox.height > 0 ? viewBox.height : rect.height) ||
+                  300;
+                baseSizeRef.current = { width: baseW, height: baseH };
+                applySvgZoom(zoom);
+              }
+
+              // Attach direct click handlers to every rendered node
+              const nodeKeys = Object.keys(nodeKeyToId).sort(
+                (a, b) => b.length - a.length,
+              );
+              containerRef.current.querySelectorAll(".node").forEach((nodeEl) => {
+                const dataId = nodeEl.getAttribute("data-id") || "";
+                const elId = nodeEl.getAttribute("id") || "";
+                const matchedKey =
+                  (dataId && nodeKeyToId[dataId] ? dataId : null) ||
+                  nodeKeys.find(
+                    (k) =>
+                      elId === k ||
+                      elId.startsWith(`flowchart-${k}-`) ||
+                      elId.includes(`-${k}-`) ||
+                      elId.endsWith(`-${k}`),
+                  );
+                if (matchedKey) {
+                  const topicId = nodeKeyToId[matchedKey];
+                  nodeEl.style.cursor = "pointer";
+                  nodeEl.addEventListener("click", (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    if (onNodeClickRef.current) {
+                      onNodeClickRef.current(topicId);
+                    }
+                  });
+                }
+              });
+            })
+            .catch((e) => {
+              if (!cancelled && containerRef.current) {
+                containerRef.current.innerHTML = `<div class="p-4 text-red-500 bg-red-100/10 rounded-lg text-sm">Graph Render Error: ${e.message}</div>`;
+              }
+            });
+
+          return () => {
+            cancelled = true;
+          };
+        }, [markup, themeKey]);
+
         return (
-          <div className="w-full h-[600px] overflow-auto bg-t-surface/50 border border-t-border rounded-xl p-8 relative mermaid-container animate-fade-in shadow-inner">
+          <div
+            className={
+              isExpanded
+                ? "fixed inset-0 z-[120] bg-t-bg p-3 md:p-6 flex flex-col mermaid-container animate-fade-in"
+                : "w-full h-[65vh] min-h-[400px] max-h-[680px] flex flex-col bg-t-surface/60 border border-t-border rounded-2xl p-3 md:p-5 relative mermaid-container animate-fade-in shadow-inner"
+            }
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3 pb-3 border-b border-t-border/70 shrink-0">
+              <div className="flex items-center gap-2 text-xs font-medium text-t-muted">
+                <Icon name="network" size={14} className="text-t-accent" />
+                <span>Topic Map</span>
+                <span className="hidden sm:inline text-t-muted/70">
+                  · Tap any node to open
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDirection((d) => (d === "LR" ? "TD" : "LR"))
+                  }
+                  className="px-2 py-1 rounded-lg bg-t-bg border border-t-border hover:border-t-accent text-xs font-medium text-t-text transition flex items-center gap-1"
+                  title="Switch graph orientation"
+                >
+                  <Icon
+                    name={direction === "LR" ? "arrow-down" : "arrow-right"}
+                    size={12}
+                  />
+                  <span>{direction === "LR" ? "Vertical" : "Horizontal"}</span>
+                </button>
+                <div className="flex items-center rounded-lg bg-t-bg border border-t-border overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setZoom((z) => Math.max(0.4, Number((z - 0.2).toFixed(2))))
+                    }
+                    className="px-2 py-1 hover:bg-t-border/60 text-t-text transition"
+                    title="Zoom out"
+                    aria-label="Zoom out"
+                  >
+                    <Icon name="zoom-out" size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoom(1)}
+                    className="px-2 py-1 text-[11px] font-mono text-t-muted hover:text-t-text border-x border-t-border"
+                    title="Reset zoom"
+                  >
+                    {Math.round(zoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setZoom((z) => Math.min(2.4, Number((z + 0.2).toFixed(2))))
+                    }
+                    className="px-2 py-1 hover:bg-t-border/60 text-t-text transition"
+                    title="Zoom in"
+                    aria-label="Zoom in"
+                  >
+                    <Icon name="zoom-in" size={13} />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsExpanded((v) => !v)}
+                  className="p-1.5 rounded-lg bg-t-bg border border-t-border hover:border-t-accent text-t-text transition"
+                  title={isExpanded ? "Exit fullscreen" : "Expand chart"}
+                  aria-label={isExpanded ? "Exit fullscreen" : "Expand chart"}
+                >
+                  <Icon
+                    name={isExpanded ? "minimize-2" : "maximize-2"}
+                    size={13}
+                  />
+                </button>
+              </div>
+            </div>
             <style>{`
                     .mermaid-container .node rect, .mermaid-container .node circle, .mermaid-container .node polygon { 
                         fill: var(--surface) !important; 
                         stroke: var(--border) !important; 
+                        cursor: pointer !important;
                     }
-                    .mermaid-container .node text { 
+                    .mermaid-container .node text, .mermaid-container .node span { 
                         fill: var(--text) !important; 
+                        color: var(--text) !important;
+                        cursor: pointer !important;
                     }
                     .mermaid-container .edgePath path { 
                         stroke: var(--muted) !important; 
@@ -633,15 +1018,18 @@
                         background-color: var(--bg) !important;
                         color: var(--text) !important;
                     }
-                    .mermaid-container .node:hover rect {
+                    .mermaid-container .node:hover rect,
+                    .mermaid-container .node:active rect {
                         fill: var(--border) !important;
-                        cursor: pointer;
+                        stroke: var(--accent) !important;
                     }
                 `}</style>
-            <div
-              ref={containerRef}
-              className="flex justify-center min-w-max"
-            ></div>
+            <div className="flex-1 overflow-auto touch-pan-x touch-pan-y custom-scrollbar rounded-xl">
+              <div
+                ref={containerRef}
+                className="flex justify-center items-start min-w-max p-2"
+              ></div>
+            </div>
           </div>
         );
       };
@@ -657,15 +1045,19 @@
         onSetFontSize,
         blobAnimationEnabled,
         onSetBlobAnimation,
+        isOnline,
+        swReady,
+        onRefreshOfflineCache,
+        cacheRefreshState,
       }) => {
         if (!isOpen) return null;
         return (
           <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fade-in"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fade-in p-4"
             onClick={onClose}
           >
             <div
-              className="bg-t-surface border border-t-border rounded-xl shadow-2xl w-full max-w-md p-6 relative overflow-hidden mx-4 md:mx-0"
+              className="bg-t-surface border border-t-border rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6 relative"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between mb-6">
@@ -685,12 +1077,13 @@
                 <button
                   onClick={onClose}
                   className="text-t-muted hover:text-t-text hover:bg-t-border p-2 rounded-full transition"
+                  aria-label="Close settings"
                 >
                   <Icon name="x" size={20} />
                 </button>
               </div>
               <div className="mb-6">
-                <label className="block text-sm font-medium text-t-muted mb-2">
+                <label className="block text-xs uppercase tracking-wider font-semibold text-t-muted mb-2.5">
                   Theme
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -698,52 +1091,95 @@
                     <button
                       key={key}
                       onClick={() => onSetTheme(key)}
-                      className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 ${currentTheme === key ? "bg-t-accent text-t-accent-fg ring-2 ring-offset-2 ring-t-accent" : "bg-t-bg text-t-text hover:bg-t-border border border-transparent"}`}
+                      className={`px-3 py-2.5 rounded-xl text-sm font-medium transition-all flex items-center justify-between gap-2 border ${currentTheme === key ? "bg-t-accent text-t-accent-fg border-t-accent shadow-sm" : "bg-t-bg text-t-text hover:bg-t-border/60 border-t-border/70"}`}
                     >
-                      <div
-                        className="w-3 h-3 rounded-full"
-                        style={{ background: theme.colors["--accent"] }}
-                      ></div>
-                      {theme.label}
+                      <span className="flex items-center gap-2 truncate">
+                        <span
+                          className="w-4 h-4 rounded-full border border-black/15 shrink-0 flex items-center justify-center"
+                          style={{ background: theme.colors["--bg"] }}
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ background: theme.colors["--accent"] }}
+                          />
+                        </span>
+                        <span className="truncate">{theme.label}</span>
+                      </span>
+                      {currentTheme === key && <Icon name="check" size={14} />}
                     </button>
                   ))}
                 </div>
               </div>
-              <div className="mt-4">
-                <label className="block text-sm font-medium text-t-muted mb-2">
-                  Blob Animation
+              <div className="mb-6">
+                <label className="block text-xs uppercase tracking-wider font-semibold text-t-muted mb-2.5">
+                  Background Ambience
                 </label>
                 <button
                   onClick={() => onSetBlobAnimation(!blobAnimationEnabled)}
-                  className={`w-full py-2 px-4 text-sm rounded-lg border transition mb-6 ${blobAnimationEnabled ? "bg-t-accent text-t-accent-fg ring-2 ring-offset-2 ring-t-accent" : "bg-t-bg text-t-text hover:bg-t-border border border-transparent"}`}
+                  className={`w-full py-2.5 px-4 text-sm font-medium rounded-xl border transition flex items-center justify-between ${blobAnimationEnabled ? "bg-t-accent text-t-accent-fg border-t-accent" : "bg-t-bg text-t-text hover:bg-t-border/60 border-t-border"}`}
                 >
-                  {blobAnimationEnabled
-                    ? "Disable Blob Animation"
-                    : "Enable Blob Animation"}
+                  <span>Animated Gradient Blobs</span>
+                  <span className="text-xs opacity-90">
+                    {blobAnimationEnabled ? "On" : "Off"}
+                  </span>
                 </button>
               </div>
               <div className="mb-6">
-                <label className="block text-sm font-medium text-t-muted mb-2">
+                <label className="block text-xs uppercase tracking-wider font-semibold text-t-muted mb-2.5">
                   Readability (Font Size)
                 </label>
-                <div className="flex bg-t-bg rounded-lg border border-t-border p-1">
+                <div className="flex bg-t-bg rounded-xl border border-t-border p-1 gap-1">
                   {["xs", "small", "medium", "large", "xl"].map((size) => (
                     <button
                       key={size}
                       onClick={() => onSetFontSize(size)}
-                      className={`flex-1 py-1.5 rounded-md text-xs font-medium capitalize transition-all ${fontSize === size ? "bg-t-accent text-t-accent-fg shadow-sm" : "text-t-muted hover:text-t-text"}`}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-medium capitalize transition-all ${fontSize === size ? "bg-t-accent text-t-accent-fg shadow-sm" : "text-t-muted hover:text-t-text"}`}
                     >
                       {size}
                     </button>
                   ))}
                 </div>
               </div>
-              <div className="space-y-3">
-                <label className="block text-sm font-medium text-t-muted">
-                  Data Management
+              <div className="mb-6 p-3.5 rounded-xl bg-t-bg border border-t-border space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs uppercase tracking-wider font-semibold text-t-muted">
+                    Offline Support
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full ${isOnline ? "bg-emerald-500/15 text-emerald-500" : "bg-amber-500/15 text-amber-500"}`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${isOnline ? "bg-emerald-500" : "bg-amber-500"}`}
+                    />
+                    {isOnline ? "Online" : "Offline"}
+                  </span>
+                </div>
+                <p className="text-xs text-t-muted">
+                  {swReady
+                    ? "Service Worker active. Notes are stored locally and the app shell is cached for offline access."
+                    : "Service Worker is initializing or unsupported on this origin."}
+                </p>
+                {swReady && (
+                  <button
+                    onClick={onRefreshOfflineCache}
+                    disabled={!isOnline || cacheRefreshState === "loading"}
+                    className="w-full py-2 px-3 rounded-lg border border-t-border bg-t-surface hover:border-t-accent text-xs font-medium text-t-text transition disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    <Icon name="refresh-cw" size={13} />
+                    {cacheRefreshState === "loading"
+                      ? "Caching assets..."
+                      : cacheRefreshState === "done"
+                        ? "Offline cache refreshed!"
+                        : "Refresh Offline Cache"}
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2.5">
+                <label className="block text-xs uppercase tracking-wider font-semibold text-t-muted">
+                  Data Backup (Local Storage)
                 </label>
                 <div className="flex gap-3">
-                  <label className="flex-1 cursor-pointer bg-t-bg hover:bg-t-border border border-t-border text-t-text py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition text-sm font-medium">
+                  <label className="flex-1 cursor-pointer bg-t-bg hover:bg-t-border/60 border border-t-border text-t-text py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition text-sm font-medium">
                     <input
                       type="file"
                       className="hidden"
@@ -754,7 +1190,7 @@
                   </label>
                   <button
                     onClick={onExport}
-                    className="flex-1 bg-t-bg hover:bg-t-border border border-t-border text-t-text py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition text-sm font-medium"
+                    className="flex-1 bg-t-bg hover:bg-t-border/60 border border-t-border text-t-text py-2.5 px-4 rounded-xl flex items-center justify-center gap-2 transition text-sm font-medium"
                   >
                     <Icon name="download" size={16} /> Export
                   </button>
@@ -765,27 +1201,34 @@
         );
       };
 
+      const DEFAULT_TOPICS = [
+        {
+          id: "intro",
+          title: "Introduction",
+          icon: "book",
+          completed: false,
+          children: [],
+          blocks: [
+            {
+              id: "b1",
+              content:
+                "# Welcome\nThis is your knowledge base. Click **Edit** to start writing.",
+            },
+          ],
+        },
+      ];
+
       const App = () => {
         const [topics, setTopics] = useState(() => {
-          const saved = localStorage.getItem("kb_data");
-          return saved
-            ? JSON.parse(saved)
-            : [
-                {
-                  id: "intro",
-                  title: "Introduction",
-                  icon: "book",
-                  completed: false,
-                  children: [],
-                  blocks: [
-                    {
-                      id: "b1",
-                      content:
-                        "# Welcome\nThis is your knowledge base. Click **Edit** to start writing.",
-                    },
-                  ],
-                },
-              ];
+          try {
+            const saved = localStorage.getItem("kb_data");
+            const parsed = saved ? JSON.parse(saved) : null;
+            return Array.isArray(parsed) && parsed.length > 0
+              ? parsed
+              : DEFAULT_TOPICS;
+          } catch (e) {
+            return DEFAULT_TOPICS;
+          }
         });
         const [viewPath, setViewPath] = useState([]);
         const [activeTopicId, setActiveTopicId] = useState(() => {
@@ -799,8 +1242,19 @@
         });
 
         const [editMode, setEditMode] = useState(false);
+        const [editPreview, setEditPreview] = useState(false);
         const [viewMode, setViewMode] = useState("content"); // "content" | "graph"
         const [distractionFree, setDistractionFree] = useState(false);
+        const [isOnline, setIsOnline] = useState(() =>
+          typeof navigator !== "undefined" ? navigator.onLine : true,
+        );
+        const [swReady, setSwReady] = useState(
+          () => Boolean(window.__kbSwState && window.__kbSwState.ready),
+        );
+        const [cacheRefreshState, setCacheRefreshState] = useState("idle");
+        const [toastMessage, setToastMessage] = useState(null);
+        const [iconPickerOpen, setIconPickerOpen] = useState(false);
+        const blockRefs = useRef({});
 
         const loadSetting = (key, fallback) => {
           try {
@@ -853,10 +1307,39 @@
           setIsSafari(ua.indexOf("safari") > -1 && ua.indexOf("chrome") < 0);
         }, []);
 
-        useEffect(
-          () => localStorage.setItem("kb_data", JSON.stringify(topics)),
-          [topics],
-        );
+        useEffect(() => {
+          const handleOnline = () => {
+            setIsOnline(true);
+            setToastMessage("Back online");
+          };
+          const handleOffline = () => {
+            setIsOnline(false);
+            setToastMessage("You are offline — changes save locally");
+          };
+          const handleSwChange = () => {
+            setSwReady(Boolean(window.__kbSwState && window.__kbSwState.ready));
+          };
+          window.addEventListener("online", handleOnline);
+          window.addEventListener("offline", handleOffline);
+          window.addEventListener("kb-sw-change", handleSwChange);
+          return () => {
+            window.removeEventListener("online", handleOnline);
+            window.removeEventListener("offline", handleOffline);
+            window.removeEventListener("kb-sw-change", handleSwChange);
+          };
+        }, []);
+
+        useEffect(() => {
+          if (!toastMessage) return;
+          const t = setTimeout(() => setToastMessage(null), 3200);
+          return () => clearTimeout(t);
+        }, [toastMessage]);
+
+        useEffect(() => {
+          try {
+            localStorage.setItem("kb_data", JSON.stringify(topics));
+          } catch (e) {}
+        }, [topics]);
         useEffect(() => {
           try {
             localStorage.setItem("kb_theme", JSON.stringify(themeKey));
@@ -893,6 +1376,12 @@
               e.preventDefault();
               setDistractionFree((prev) => !prev);
             }
+            if (e.key === "Escape") {
+              setSettingsOpen(false);
+              setDialogConfig(null);
+              setDistractionFree(false);
+              setIconPickerOpen(false);
+            }
           };
           window.addEventListener("keydown", handleKeyDown);
           return () => window.removeEventListener("keydown", handleKeyDown);
@@ -906,6 +1395,7 @@
               if (activeTopicId && !editMode && activeTopic) {
                 setTempTopicData(activeTopic);
                 setEditMode(true);
+                setEditPreview(false);
                 setViewMode("content");
               }
             }
@@ -917,6 +1407,8 @@
                   updateTree(topics, activeTopic.id, () => tempTopicData),
                 );
                 setEditMode(false);
+                setEditPreview(false);
+                setIconPickerOpen(false);
               }
             }
             // New Topic
@@ -946,7 +1438,9 @@
             themeKey === "ember"
               ? "dark"
               : "default";
-          mermaid.initialize({ startOnLoad: false, theme: mermaidTheme });
+          if (window.mermaid) {
+            mermaid.initialize({ startOnLoad: false, theme: mermaidTheme });
+          }
           try {
             const themeMeta = document.querySelector(
               'meta[name="theme-color"]',
@@ -968,27 +1462,31 @@
               document.documentElement.clientHeight;
             const scroll = windowHeight > 0 ? totalScroll / windowHeight : 0;
             setScrollProgress(scroll);
-            localStorage.setItem(
-              `kb_scroll_${activeTopicId}`,
-              JSON.stringify(totalScroll),
-            );
+            try {
+              localStorage.setItem(
+                `kb_scroll_${activeTopicId}`,
+                JSON.stringify(totalScroll),
+              );
+            } catch (e) {}
           };
           window.addEventListener("scroll", handleScroll);
           return () => window.removeEventListener("scroll", handleScroll);
         }, [activeTopicId]);
 
         useEffect(() => {
-          const savedScroll = localStorage.getItem(
-            `kb_scroll_${activeTopicId}`,
-          );
-          if (savedScroll !== null) {
-            const scrollPos = JSON.parse(savedScroll);
-            setTimeout(() => {
-              window.scrollTo(0, scrollPos);
-            }, 100);
-          } else {
-            window.scrollTo(0, 0);
-          }
+          try {
+            const savedScroll = localStorage.getItem(
+              `kb_scroll_${activeTopicId}`,
+            );
+            if (savedScroll !== null) {
+              const scrollPos = JSON.parse(savedScroll);
+              setTimeout(() => {
+                window.scrollTo(0, scrollPos);
+              }, 100);
+              return;
+            }
+          } catch (e) {}
+          window.scrollTo(0, 0);
         }, [activeTopicId]);
 
         useEffect(() => {
@@ -1059,7 +1557,7 @@
             }
             clickCountRef.current = 0;
             clickTimerRef.current = null;
-          }, 250);
+          }, 300);
         };
 
         useEffect(() => {
@@ -1100,8 +1598,22 @@
         const findNode = (nodes, id) => {
           for (let node of nodes) {
             if (node.id === id) return node;
-            if (node.children.length) {
+            if (node.children && node.children.length) {
               const found = findNode(node.children, id);
+              if (found) return found;
+            }
+          }
+          return null;
+        };
+
+        const findAncestorPath = (nodes, targetId, path = []) => {
+          for (let node of nodes) {
+            if (node.id === targetId) return path;
+            if (node.children && node.children.length) {
+              const found = findAncestorPath(node.children, targetId, [
+                ...path,
+                node.id,
+              ]);
               if (found) return found;
             }
           }
@@ -1171,6 +1683,36 @@
           [topics, activeTopicId],
         );
 
+        const graphRootTopics = useMemo(() => {
+          const root = topics.find((t) => t.id === viewPath[0]) || topics[0];
+          return root ? [root] : [];
+        }, [topics, viewPath]);
+
+        const activeBreadcrumbs = useMemo(() => {
+          if (!activeTopicId) return [];
+          const ancestorIds = findAncestorPath(topics, activeTopicId) || [];
+          return ancestorIds
+            .map((id) => findNode(topics, id))
+            .filter(Boolean);
+        }, [topics, activeTopicId]);
+
+        const topicStats = useMemo(() => {
+          if (!activeTopic || !activeTopic.blocks) {
+            return { words: 0, readMins: 1, blockCount: 0 };
+          }
+          const fullText = activeTopic.blocks
+            .map((b) => b.content || "")
+            .join(" ");
+          const words = fullText.trim()
+            ? fullText.trim().split(/\s+/).length
+            : 0;
+          return {
+            words,
+            readMins: Math.max(1, Math.ceil(words / 200)),
+            blockCount: activeTopic.blocks.length,
+          };
+        }, [activeTopic]);
+
         const topParentName = useMemo(() => {
           if (viewPath.length > 0) {
             const root = findNode(topics, viewPath[0]);
@@ -1203,22 +1745,20 @@
         }, [searchQuery]);
 
         const searchResults = useMemo(() => {
-          if (!debouncedSearchQuery) return [];
-          const query = debouncedSearchQuery.toLowerCase();
+          const trimmed = debouncedSearchQuery.trim();
+          if (!trimmed) return [];
+          const query = trimmed.toLowerCase();
           const results = [];
-          function searchTopics(nodes) {
+          function searchTopics(nodes, path = []) {
             for (let topic of nodes) {
-              const titleLower = topic.title.toLowerCase();
+              const titleLower = (topic.title || "").toLowerCase();
               if (titleLower.includes(query)) {
-                let highlightedTitle = topic.title.replace(
-                  new RegExp(`(${debouncedSearchQuery})`, "gi"),
-                  '<span class="kb-search-highlight">$1</span>',
-                );
                 results.push({
                   ...topic,
+                  parentPath: path,
                   matchType: "title",
                   matchBlockIdx: null,
-                  matchSnippet: highlightedTitle,
+                  matchSnippet: topic.title,
                   matchId: `${topic.id}-title`,
                 });
               }
@@ -1233,24 +1773,23 @@
                   const lowerContent = content.toLowerCase();
                   const matchIdx = lowerContent.indexOf(query);
                   if (matchIdx !== -1) {
-                    const snippetStart = Math.max(0, matchIdx - 30);
+                    const snippetStart = Math.max(0, matchIdx - 28);
                     const snippetEnd = Math.min(
                       content.length,
-                      matchIdx + query.length + 30,
+                      matchIdx + query.length + 36,
                     );
-                    const blockMatchText = content.substring(
-                      snippetStart,
-                      snippetEnd,
-                    );
-                    let highlightedSnippet = blockMatchText.replace(
-                      new RegExp(`(${debouncedSearchQuery})`, "gi"),
-                      '<span class="kb-search-highlight">$1</span>',
-                    );
+                    const blockMatchText = content
+                      .substring(snippetStart, snippetEnd)
+                      .replace(/\s+/g, " ");
                     results.push({
                       ...topic,
+                      parentPath: path,
                       matchType: "content",
                       matchBlockIdx: blockIdx,
-                      matchSnippet: highlightedSnippet,
+                      matchSnippet:
+                        (snippetStart > 0 ? "..." : "") +
+                        blockMatchText +
+                        (snippetEnd < content.length ? "..." : ""),
                       matchOffset: matchIdx,
                       matchId: `${topic.id}-block${blockIdx}-match${matchIdx}`,
                     });
@@ -1258,11 +1797,11 @@
                 }
               }
               if (topic.children && topic.children.length > 0) {
-                searchTopics(topic.children);
+                searchTopics(topic.children, [...path, topic.id]);
               }
             }
           }
-          searchTopics(topics);
+          searchTopics(topics, []);
           const seenIds = new Set();
           const deduped = [];
           for (const r of results) {
@@ -1336,33 +1875,113 @@
           }, 300);
         };
 
-        const handleCreateTopic = (parentId) => {
+        const handleCreateTopic = (explicitParentId = null) => {
           const newTopic = {
             id: generateId(),
             title: "New Topic",
-            icon: "file",
+            icon: "file-text",
             completed: false,
             children: [],
-            blocks: [{ id: generateId(), content: "Start writing..." }],
+            blocks: [{ id: generateId(), content: "# New Topic\nStart writing..." }],
           };
-          if (viewPath.length === 0) setTopics([...topics, newTopic]);
-          else
-            setTopics(
-              updateTree(topics, viewPath[viewPath.length - 1], (n) => ({
+          const targetParentId =
+            typeof explicitParentId === "string"
+              ? explicitParentId
+              : viewPath.length > 0
+                ? viewPath[viewPath.length - 1]
+                : null;
+
+          if (!targetParentId) {
+            setTopics((prev) => [...prev, newTopic]);
+          } else {
+            setTopics((prev) =>
+              updateTree(prev, targetParentId, (n) => ({
                 ...n,
-                children: [...n.children, newTopic],
+                children: [...(n.children || []), newTopic],
               })),
             );
+            if (typeof explicitParentId === "string") {
+              const parentPath = findAncestorPath(topics, explicitParentId) || [];
+              setViewPath([...parentPath, explicitParentId]);
+            }
+          }
+          setActiveTopicId(newTopic.id);
+          setTempTopicData(newTopic);
+          setEditMode(true);
+          setEditPreview(false);
+          setViewMode("content");
+          if (window.innerWidth < 768) setSidebarOpen(false);
+        };
+
+        const insertMarkdownSnippet = (blockId, snippet, cursorOffset = 0) => {
+          const textarea = blockRefs.current[blockId];
+          const block = tempTopicData?.blocks?.find((b) => b.id === blockId);
+          if (!block) return;
+          const current = block.content || "";
+          let nextContent = current;
+          let nextPos = current.length;
+
+          if (textarea && typeof textarea.selectionStart === "number") {
+            const start = textarea.selectionStart;
+            const end = textarea.selectionEnd;
+            const selected = current.slice(start, end);
+            const resolved = snippet.replace("TEXT", selected || "text");
+            nextContent =
+              current.slice(0, start) + resolved + current.slice(end);
+            nextPos = start + resolved.length + cursorOffset;
+          } else {
+            nextContent =
+              (current ? current + "\n" : "") + snippet.replace("TEXT", "text");
+          }
+
+          setTempTopicData({
+            ...tempTopicData,
+            blocks: tempTopicData.blocks.map((b) =>
+              b.id === blockId ? { ...b, content: nextContent } : b,
+            ),
+          });
+          setTimeout(() => {
+            if (textarea) {
+              textarea.focus();
+              textarea.setSelectionRange(nextPos, nextPos);
+            }
+          }, 0);
+        };
+
+        const handleRefreshOfflineCache = () => {
+          const reg = window.__kbSwState && window.__kbSwState.registration;
+          const target =
+            navigator.serviceWorker?.controller || reg?.active;
+          if (!target) {
+            setToastMessage("Service worker not active yet — reload once online");
+            return;
+          }
+          setCacheRefreshState("loading");
+          const channel = new MessageChannel();
+          channel.port1.onmessage = (event) => {
+            if (event.data && event.data.ok) {
+              setCacheRefreshState("done");
+              setToastMessage("Offline cache refreshed!");
+              setTimeout(() => setCacheRefreshState("idle"), 2500);
+            } else {
+              setCacheRefreshState("idle");
+              setToastMessage("Could not refresh some offline assets");
+            }
+          };
+          target.postMessage({ type: "WARM_CACHE" }, [channel.port2]);
         };
 
         const handleExport = () => {
-          const dataStr =
-            "data:text/json;charset=utf-8," +
-            encodeURIComponent(JSON.stringify(topics));
+          const blob = new Blob([JSON.stringify(topics, null, 2)], {
+            type: "application/json",
+          });
+          const url = URL.createObjectURL(blob);
+          const dateTag = new Date().toISOString().slice(0, 10);
           const node = document.createElement("a");
-          node.href = dataStr;
-          node.download = "kb_backup.json";
+          node.href = url;
+          node.download = `kb_backup_${dateTag}.json`;
           node.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
         };
 
         const handleImport = (e) => {
@@ -1371,16 +1990,21 @@
           const reader = new FileReader();
           reader.onload = (ev) => {
             try {
-              setTopics(JSON.parse(ev.target.result));
+              const parsed = JSON.parse(ev.target.result);
+              if (!Array.isArray(parsed)) {
+                throw new Error("Expected an array of topics");
+              }
+              setTopics(parsed);
+              setViewPath([]);
               setDialogConfig({
                 type: "alert",
-                message: "Data imported successfully!",
+                message: `Imported ${parsed.length} top-level topic${parsed.length === 1 ? "" : "s"} successfully!`,
               });
               setSettingsOpen(false);
             } catch (err) {
               setDialogConfig({
                 type: "alert",
-                message: "Invalid JSON file structure.",
+                message: "Invalid JSON backup file.",
               });
             }
           };
@@ -1608,7 +2232,16 @@
                     </div>
                   </div>
                   <div className="flex items-center gap-2 md:gap-4">
-                    <div className="hidden md:flex flex-col items-end mr-2">
+                    {!isOnline && (
+                      <span
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/15 text-amber-500 border border-amber-500/30"
+                        title="Working offline — changes are saved locally"
+                      >
+                        <Icon name="wifi-off" size={12} />
+                        <span className="hidden sm:inline">Offline</span>
+                      </span>
+                    )}
+                    <div className="hidden md:flex flex-col items-end mr-1">
                       <span className="text-[10px] font-mono text-t-muted uppercase tracking-wider">
                         Progress
                       </span>
@@ -1620,6 +2253,7 @@
                       onClick={() => setDistractionFree(true)}
                       className="flex p-2 hover:bg-t-border rounded-full text-t-muted hover:text-t-text transition"
                       title="Distraction Free (Cmd/Ctrl+D)"
+                      aria-label="Distraction Free Mode"
                     >
                       <Icon name="Focus" size={20} />
                     </button>
@@ -1645,7 +2279,9 @@
                     </button>
                     <button
                       onClick={() => setSettingsOpen(true)}
-                      className="md:p-2 hover:bg-t-border rounded-full text-t-muted hover:text-t-text transition"
+                      className="p-2 hover:bg-t-border rounded-full text-t-muted hover:text-t-text transition"
+                      title="Settings"
+                      aria-label="Settings"
                     >
                       <Icon
                         name="SlidersHorizontal"
@@ -1686,13 +2322,29 @@
                         ref={searchInputRef}
                         type="text"
                         placeholder="Search (Cmd+K)"
-                        className="w-full bg-t-surface border border-t-border rounded-lg pl-9 pr-3 py-2 text-sm focus:outline-none focus:border-t-accent focus:ring-1 focus:ring-t-accent transition-all"
+                        className="w-full bg-t-surface border border-t-border rounded-xl pl-9 pr-8 py-2 text-sm focus:outline-none focus:border-t-accent focus:ring-1 focus:ring-t-accent transition-all"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setSearchQuery("");
+                            e.currentTarget.blur();
+                          }
+                        }}
                       />
-                      <div className="absolute left-3 top-2.5 text-t-muted">
+                      <div className="absolute left-3 top-2.5 text-t-muted pointer-events-none">
                         <Icon name="search" size={14} />
                       </div>
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery("")}
+                          className="absolute right-2.5 top-2 p-0.5 rounded-full text-t-muted hover:text-t-text hover:bg-t-border transition"
+                          aria-label="Clear search"
+                        >
+                          <Icon name="x" size={14} />
+                        </button>
+                      )}
                     </div>
 
                     {!searchQuery && viewPath.length > 0 && (
@@ -1725,86 +2377,72 @@
                                           ? "-" + result.matchBlockIdx
                                           : "")
                                     }
-                                    className={`w-full text-left group flex items-center gap-2 p-2 rounded-lg transition-all ${result.id === activeTopicId ? "bg-t-accent text-t-accent-fg shadow-md" : "text-t-text hover:bg-t-surface hover:text-t-accent"}`}
+                                    className={`w-full text-left group flex flex-col items-start gap-1 p-2.5 rounded-xl transition-all ${result.id === activeTopicId ? "bg-t-accent text-t-accent-fg shadow-md" : "text-t-text hover:bg-t-surface"}`}
                                     onClick={() => {
-                                      if (result.id === activeTopicId) {
-                                        setActiveTopicId(null);
-                                        setViewPath([]);
-                                        resetTimer();
-                                      } else {
-                                        setActiveTopicId(result.id);
-                                        setViewPath(result.parentPath || []);
-                                        resetTimer();
-                                      }
+                                      setActiveTopicId(result.id);
+                                      setViewPath(result.parentPath || []);
+                                      resetTimer();
                                       setSidebarOpen(false);
                                       setEditMode(false);
+                                      setEditPreview(false);
                                       setViewMode("content");
-                                      setTimeout(() => {
-                                        if (
-                                          result.matchType === "content" &&
-                                          result.matchBlockIdx !== null
-                                        ) {
-                                          setTimeout(() => {
-                                            const blockEls =
-                                              document.querySelectorAll(
-                                                ".kb-block",
-                                              );
-                                            const blockEl =
-                                              blockEls[result.matchBlockIdx];
-                                            if (blockEl) {
-                                              const inner = blockEl.innerHTML;
-                                              const query = searchQuery;
-                                              const regex = new RegExp(
-                                                query.replace(
-                                                  /[.*+?^${}()|[\]\\]/g,
-                                                  "\\$&",
-                                                ),
-                                                "i",
-                                              );
-                                              const newInner = inner.replace(
-                                                regex,
-                                                (m) =>
-                                                  `<span class='kb-search-highlight'>${m}</span>`,
-                                              );
-                                              blockEl.innerHTML = newInner;
-                                              const highlight =
-                                                blockEl.querySelector(
-                                                  ".kb-search-highlight",
-                                                );
-                                              if (highlight) {
-                                                highlight.scrollIntoView({
-                                                  behavior: "smooth",
-                                                  block: "center",
-                                                });
-                                              } else {
-                                                blockEl.scrollIntoView({
-                                                  behavior: "smooth",
-                                                  block: "center",
-                                                });
-                                              }
-                                            }
-                                          }, 200);
-                                        }
-                                      }, 100);
+                                      if (
+                                        result.matchType === "content" &&
+                                        result.matchBlockIdx !== null
+                                      ) {
+                                        setTimeout(() => {
+                                          const blockEls =
+                                            document.querySelectorAll(
+                                              ".kb-block",
+                                            );
+                                          const blockEl =
+                                            blockEls[result.matchBlockIdx];
+                                          if (blockEl) {
+                                            blockEl.scrollIntoView({
+                                              behavior: "smooth",
+                                              block: "center",
+                                            });
+                                            blockEl.classList.remove("kb-block-pulse");
+                                            void blockEl.offsetWidth;
+                                            blockEl.classList.add("kb-block-pulse");
+                                          }
+                                        }, 250);
+                                      }
                                     }}
                                   >
-                                    <span className="flex items-center gap-2">
-                                      <Icon name={result.icon} size={16} />
-                                      <span className="truncate text-sm font-medium select-none">
-                                        {result.title}
+                                    <span className="flex items-center justify-between gap-2 w-full">
+                                      <span className="flex items-center gap-2 min-w-0">
+                                        <Icon name={result.icon} size={15} />
+                                        <span className="truncate text-sm font-medium select-none">
+                                          {result.matchType === "title" ? (
+                                            <HighlightText
+                                              text={result.title}
+                                              query={debouncedSearchQuery}
+                                            />
+                                          ) : (
+                                            result.title
+                                          )}
+                                        </span>
+                                      </span>
+                                      <span
+                                        className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${result.id === activeTopicId ? "bg-white/20 text-white" : "bg-t-border text-t-muted"}`}
+                                      >
+                                        {result.matchType === "title"
+                                          ? "Title"
+                                          : `Block ${(result.matchBlockIdx ?? 0) + 1}`}
                                       </span>
                                     </span>
                                     {result.matchType === "content" &&
                                       result.matchSnippet && (
-                                        <span className="block text-xs text-t-muted mt-0.5 px-1 truncate">
-                                          ...{result.matchSnippet}...
+                                        <span
+                                          className={`block w-full text-xs truncate pl-5 ${result.id === activeTopicId ? "opacity-90" : "text-t-muted"}`}
+                                        >
+                                          <HighlightText
+                                            text={result.matchSnippet}
+                                            query={debouncedSearchQuery}
+                                          />
                                         </span>
                                       )}
-                                    {result.matchType === "title" && (
-                                      <span className="block text-xs text-t-muted mt-0.5 px-1">
-                                        (in title)
-                                      </span>
-                                    )}
                                   </button>
                                 ))}
                               </div>
@@ -1935,13 +2573,51 @@
                 className={`flex-1 overflow-x-hidden max-w-full ${distractionFree ? "p-4 md:p-12 min-h-screen max-w-4xl mx-auto pt-16 w-full" : "p-4 md:p-12 min-h-[calc(100vh-4rem)]"}`}
               >
                 {activeTopic ? (
-                  <div className="max-w-3xl mx-auto animate-fade-in pb-20">
+                  <div className="max-w-3xl mx-auto animate-fade-in pb-24">
+                    {!distractionFree && (
+                      <>
+                        {/* Breadcrumbs */}
+                        {activeBreadcrumbs.length > 0 && (
+                      <div className="flex items-center flex-wrap gap-1.5 text-xs text-t-muted mb-3">
+                        <button
+                          onClick={() => setViewPath([])}
+                          className="hover:text-t-accent transition flex items-center gap-1"
+                        >
+                          <Icon name="home" size={12} /> Root
+                        </button>
+                        {activeBreadcrumbs.map((crumb, idx) => (
+                          <React.Fragment key={crumb.id}>
+                            <Icon name="chevron-right" size={12} className="opacity-50" />
+                            <button
+                              onClick={() => {
+                                setActiveTopicId(crumb.id);
+                                setViewPath(
+                                  activeBreadcrumbs
+                                    .slice(0, idx)
+                                    .map((c) => c.id),
+                                );
+                                setEditMode(false);
+                                setViewMode("content");
+                              }}
+                              className="hover:text-t-accent transition truncate max-w-[140px]"
+                            >
+                              {crumb.title}
+                            </button>
+                          </React.Fragment>
+                        ))}
+                        <Icon name="chevron-right" size={12} className="opacity-50" />
+                        <span className="text-t-text font-medium truncate max-w-[180px]">
+                          {activeTopic.title}
+                        </span>
+                      </div>
+                    )}
+
                     <div className="flex flex-col md:flex-row md:items-start justify-between border-b border-t-border pb-6 mb-8 gap-4">
                       <div className="flex-1 min-w-0">
                         {editMode ? (
-                          <div className="space-y-4">
+                          <div className="space-y-3">
                             <input
-                              className="text-3xl md:text-4xl font-bold bg-transparent border-b-2 border-t-accent w-full focus:outline-none pb-2 text-t-text"
+                              className="text-2xl md:text-4xl font-bold bg-transparent border-b-2 border-t-accent w-full focus:outline-none pb-2 text-t-text"
                               value={tempTopicData.title}
                               onChange={(e) =>
                                 setTempTopicData({
@@ -1949,13 +2625,14 @@
                                   title: e.target.value,
                                 })
                               }
+                              placeholder="Topic title..."
                             />
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm text-t-muted">
+                            <div className="flex flex-wrap items-center gap-2 relative">
+                              <span className="text-xs font-medium text-t-muted">
                                 Icon:
                               </span>
                               <input
-                                className="bg-t-surface border border-t-border rounded px-2 py-1 text-sm focus:outline-none focus:border-t-accent"
+                                className="bg-t-surface border border-t-border rounded-lg px-2.5 py-1 text-sm focus:outline-none focus:border-t-accent w-36"
                                 value={tempTopicData.icon}
                                 onChange={(e) =>
                                   setTempTopicData({
@@ -1965,29 +2642,84 @@
                                 }
                                 placeholder="e.g. book, code"
                               />
-                              <Icon
-                                name={tempTopicData.icon}
-                                className="text-t-accent"
-                              />
+                              <button
+                                type="button"
+                                onClick={() => setIconPickerOpen((v) => !v)}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-t-surface border border-t-border hover:border-t-accent text-xs font-medium text-t-text transition"
+                                title="Pick an icon"
+                              >
+                                <Icon
+                                  name={tempTopicData.icon}
+                                  size={15}
+                                  className="text-t-accent"
+                                />
+                                <span>Choose</span>
+                              </button>
+                              {iconPickerOpen && (
+                                <div className="w-full mt-1 p-2 rounded-xl bg-t-surface border border-t-border shadow-lg flex flex-wrap gap-1.5">
+                                  {QUICK_ICONS.map((iconName) => (
+                                    <button
+                                      key={iconName}
+                                      type="button"
+                                      onClick={() => {
+                                        setTempTopicData({
+                                          ...tempTopicData,
+                                          icon: iconName,
+                                        });
+                                        setIconPickerOpen(false);
+                                      }}
+                                      className={`p-2 rounded-lg border transition ${tempTopicData.icon === iconName ? "bg-t-accent text-t-accent-fg border-t-accent" : "bg-t-bg border-t-border hover:border-t-accent text-t-text"}`}
+                                      title={iconName}
+                                    >
+                                      <Icon name={iconName} size={15} />
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           </div>
                         ) : (
-                          <div className="flex flex-col gap-2">
+                          <div className="flex flex-col gap-2.5">
                             <div className="flex items-center gap-4">
                               <div className="p-3 bg-t-surface rounded-xl border border-t-border text-t-accent shadow-sm hidden md:block">
-                                <Icon name={activeTopic.icon} size={32} />
+                                <Icon name={activeTopic.icon} size={30} />
                               </div>
-                              <h1 className="text-3xl md:text-4xl font-bold text-t-text break-words">
+                              <h1 className="text-3xl md:text-4xl font-bold text-t-text break-words leading-tight">
                                 {activeTopic.title}
                               </h1>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-t-muted">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-t-surface border border-t-border/70">
+                                <Icon name="align-left" size={11} />
+                                {topicStats.words} words · ~{topicStats.readMins} min read
+                              </span>
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-t-surface border border-t-border/70">
+                                <Icon name="layers" size={11} />
+                                {topicStats.blockCount} block{topicStats.blockCount === 1 ? "" : "s"}
+                              </span>
+                              {activeTopic.completed && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 font-medium">
+                                  <Icon name="check-circle-2" size={11} />
+                                  Completed
+                                </span>
+                              )}
                             </div>
                           </div>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 self-start">
+                      <div className="flex items-center gap-2 shrink-0 self-start flex-wrap">
                         {editMode ? (
                           <>
+                            <button
+                              type="button"
+                              onClick={() => setEditPreview((v) => !v)}
+                              className={`h-10 px-3 rounded-lg border font-medium transition text-sm flex items-center gap-1.5 ${editPreview ? "bg-t-accent/15 border-t-accent text-t-accent" : "bg-t-surface border-t-border text-t-text hover:bg-t-border/60"}`}
+                              title="Toggle Markdown Preview"
+                            >
+                              <Icon name={editPreview ? "edit-3" : "eye"} size={15} />
+                              <span>{editPreview ? "Write" : "Preview"}</span>
+                            </button>
                             <button
                               onClick={() => {
                                 setTopics(
@@ -1998,14 +2730,21 @@
                                   ),
                                 );
                                 setEditMode(false);
+                                setEditPreview(false);
+                                setIconPickerOpen(false);
                               }}
-                              className="h-10 px-4 bg-t-accent text-t-accent-fg rounded-lg font-medium shadow-md hover:brightness-110 transition text-sm flex items-center justify-center"
+                              className="h-10 px-4 bg-t-accent text-t-accent-fg rounded-lg font-medium shadow-md hover:brightness-110 transition text-sm flex items-center justify-center gap-1.5"
                               title="Save (Cmd/Ctrl+S)"
                             >
+                              <Icon name="save" size={15} />
                               Save
                             </button>
                             <button
-                              onClick={() => setEditMode(false)}
+                              onClick={() => {
+                                setEditMode(false);
+                                setEditPreview(false);
+                                setIconPickerOpen(false);
+                              }}
                               className="h-10 px-4 bg-t-surface border border-t-border text-t-text rounded-lg font-medium hover:bg-t-border transition text-sm flex items-center justify-center"
                             >
                               Cancel
@@ -2022,7 +2761,7 @@
                                   })),
                                 )
                               }
-                              className={`h-10 w-10 flex items-center justify-center rounded-lg border transition ${activeTopic.completed ? "bg-green-100 border-green-300 text-green-700" : "bg-t-surface border-t-border text-t-muted hover:text-t-text"}`}
+                              className={`h-10 w-10 flex items-center justify-center rounded-lg border transition ${activeTopic.completed ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500" : "bg-t-surface border-t-border text-t-muted hover:text-t-text"}`}
                               title={
                                 activeTopic.completed
                                   ? "Mark Incomplete"
@@ -2039,9 +2778,18 @@
                               />
                             </button>
                             <button
+                              onClick={() => handleCreateTopic(activeTopic.id)}
+                              className="h-10 px-3 bg-t-surface border border-t-border text-t-text rounded-lg font-medium hover:border-t-accent transition flex items-center gap-1.5 text-sm"
+                              title="Create a subtopic inside this topic"
+                            >
+                              <Icon name="folder-plus" size={16} />
+                              <span className="hidden sm:inline">Subtopic</span>
+                            </button>
+                            <button
                               onClick={() => {
                                 setTempTopicData(activeTopic);
                                 setEditMode(true);
+                                setEditPreview(false);
                                 setViewMode("content");
                               }}
                               className="h-10 px-4 bg-t-accent text-t-accent-fg rounded-lg font-medium shadow hover:brightness-110 transition flex items-center gap-2 text-sm"
@@ -2074,21 +2822,22 @@
                         )}
                       </div>
                     </div>
+                      </>
+                    )}
 
                     {/* CONDITIONAL RENDER: Graph vs Content */}
                     {!editMode && viewMode === "graph" ? (
                       <GraphView
-                        topics={[
-                          topics.find((t) => t.id === viewPath[0]) || topics[0],
-                        ]}
+                        topics={graphRootTopics}
                         activeTopicId={activeTopic.id}
+                        themeKey={themeKey}
                         onNodeClick={(id) => {
-                          // Find topic by ID
                           const clickedTopic = findNode(topics, id);
                           if (clickedTopic) {
-                            selectTopic(clickedTopic.id);
-                            // Expand view path safely by looking up ancestors if needed
-                            // For simplicity in this demo, just let it navigate there
+                            const ancestorPath = findAncestorPath(topics, id) || [];
+                            setActiveTopicId(clickedTopic.id);
+                            setViewPath(ancestorPath);
+                            resetTimer();
                             setViewMode("content");
                           }
                         }}
@@ -2109,114 +2858,175 @@
                             style={editMode ? {} : { scrollMarginTop: 120 }}
                           >
                             {editMode ? (
-                              <div className="bg-t-surface p-4 rounded-xl border border-t-border shadow-sm">
-                                <div className="flex justify-end gap-2 mb-2 opacity-50 group-hover:opacity-100 transition">
-                                  <button
-                                    onClick={() => {
-                                      const newBlocks = [
-                                        ...tempTopicData.blocks,
-                                      ];
-                                      if (idx > 0) {
-                                        [newBlocks[idx], newBlocks[idx - 1]] = [
-                                          newBlocks[idx - 1],
-                                          newBlocks[idx],
-                                        ];
-                                        setTempTopicData({
-                                          ...tempTopicData,
-                                          blocks: newBlocks,
-                                        });
-                                      }
+                              editPreview ? (
+                                <div className="bg-t-surface/70 p-5 rounded-xl border border-t-border shadow-sm">
+                                  <div className="text-[11px] font-mono uppercase tracking-wider text-t-muted mb-3">
+                                    Preview · Block {idx + 1}
+                                  </div>
+                                  <MarkdownViewer
+                                    content={block.content}
+                                    fontSizeClass={FONT_SIZES[fontSize]}
+                                    themeKey={themeKey}
+                                  />
+                                </div>
+                              ) : (
+                                <div className="bg-t-surface p-4 rounded-xl border border-t-border shadow-sm">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 border-b border-t-border/60">
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      {[
+                                        { label: "H2", snippet: "\n## TEXT", offset: 0 },
+                                        { label: "B", snippet: "**TEXT**", offset: 0 },
+                                        { label: "I", snippet: "*TEXT*", offset: 0 },
+                                        { label: "Code", snippet: "`TEXT`", offset: 0 },
+                                        { label: "Block", snippet: "\n```js\nTEXT\n```\n", offset: 0 },
+                                        { label: "Math", snippet: "$TEXT$", offset: 0 },
+                                        { label: "List", snippet: "\n- TEXT", offset: 0 },
+                                        { label: "Link", snippet: "[TEXT](https://)", offset: -1 },
+                                      ].map((tool) => (
+                                        <button
+                                          key={tool.label}
+                                          type="button"
+                                          onClick={() =>
+                                            insertMarkdownSnippet(
+                                              block.id,
+                                              tool.snippet,
+                                              tool.offset,
+                                            )
+                                          }
+                                          className="px-2 py-1 text-xs font-medium rounded-md bg-t-bg border border-t-border/70 text-t-muted hover:text-t-text hover:border-t-accent transition"
+                                        >
+                                          {tool.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        onClick={() => {
+                                          const newBlocks = [
+                                            ...tempTopicData.blocks,
+                                          ];
+                                          if (idx > 0) {
+                                            [newBlocks[idx], newBlocks[idx - 1]] = [
+                                              newBlocks[idx - 1],
+                                              newBlocks[idx],
+                                            ];
+                                            setTempTopicData({
+                                              ...tempTopicData,
+                                              blocks: newBlocks,
+                                            });
+                                          }
+                                        }}
+                                        disabled={idx === 0}
+                                        className="p-1.5 rounded hover:bg-t-bg hover:text-t-accent disabled:opacity-30"
+                                        title="Move block up"
+                                      >
+                                        <Icon name="arrow-up" size={14} />
+                                      </button>
+                                      <button
+                                        onClick={() => {
+                                          const newBlocks = [
+                                            ...tempTopicData.blocks,
+                                          ];
+                                          if (
+                                            idx <
+                                            tempTopicData.blocks.length - 1
+                                          ) {
+                                            [newBlocks[idx], newBlocks[idx + 1]] = [
+                                              newBlocks[idx + 1],
+                                              newBlocks[idx],
+                                            ];
+                                            setTempTopicData({
+                                              ...tempTopicData,
+                                              blocks: newBlocks,
+                                            });
+                                          }
+                                        }}
+                                        disabled={
+                                          idx === tempTopicData.blocks.length - 1
+                                        }
+                                        className="p-1.5 rounded hover:bg-t-bg hover:text-t-accent disabled:opacity-30"
+                                        title="Move block down"
+                                      >
+                                        <Icon name="arrow-down" size={14} />
+                                      </button>
+                                      <button
+                                        onClick={() =>
+                                          setTempTopicData({
+                                            ...tempTopicData,
+                                            blocks: tempTopicData.blocks.filter(
+                                              (b) => b.id !== block.id,
+                                            ),
+                                          })
+                                        }
+                                        className="p-1.5 rounded text-red-400 hover:bg-red-500/10 hover:text-red-500"
+                                        title="Delete block"
+                                      >
+                                        <Icon name="trash-2" size={14} />
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <textarea
+                                    ref={(el) => {
+                                      if (el) blockRefs.current[block.id] = el;
                                     }}
-                                    className="p-1 hover:text-t-accent"
-                                  >
-                                    <Icon name="arrow-up" size={14} />
-                                  </button>
-                                  <button
-                                    onClick={() => {
-                                      const newBlocks = [
-                                        ...tempTopicData.blocks,
-                                      ];
-                                      if (
-                                        idx <
-                                        tempTopicData.blocks.length - 1
-                                      ) {
-                                        [newBlocks[idx], newBlocks[idx + 1]] = [
-                                          newBlocks[idx + 1],
-                                          newBlocks[idx],
-                                        ];
-                                        setTempTopicData({
-                                          ...tempTopicData,
-                                          blocks: newBlocks,
-                                        });
-                                      }
-                                    }}
-                                    className="p-1 hover:text-t-accent"
-                                  >
-                                    <Icon name="arrow-down" size={14} />
-                                  </button>
-                                  <button
-                                    onClick={() =>
+                                    className="w-full bg-transparent resize-y focus:outline-none font-mono text-sm min-h-[200px] leading-relaxed text-t-text"
+                                    value={block.content}
+                                    onChange={(e) => {
+                                      const newBlocks = tempTopicData.blocks.map(
+                                        (b) =>
+                                          b.id === block.id
+                                            ? { ...b, content: e.target.value }
+                                            : b,
+                                      );
                                       setTempTopicData({
                                         ...tempTopicData,
-                                        blocks: tempTopicData.blocks.filter(
-                                          (b) => b.id !== block.id,
-                                        ),
-                                      })
-                                    }
-                                    className="p-1 text-red-400 hover:text-red-600"
-                                  >
-                                    <Icon name="trash-2" size={14} />
-                                  </button>
+                                        blocks: newBlocks,
+                                      });
+                                    }}
+                                    placeholder="Type Markdown content here..."
+                                  />
                                 </div>
-                                <textarea
-                                  className="w-full bg-transparent resize-none focus:outline-none font-mono text-sm min-h-[500px] text-t-text"
-                                  value={block.content}
-                                  onChange={(e) => {
-                                    const newBlocks = tempTopicData.blocks.map(
-                                      (b) =>
-                                        b.id === block.id
-                                          ? { ...b, content: e.target.value }
-                                          : b,
-                                    );
-                                    setTempTopicData({
-                                      ...tempTopicData,
-                                      blocks: newBlocks,
-                                    });
-                                  }}
-                                  placeholder="Type Markdown content here..."
-                                />
-                              </div>
+                              )
                             ) : (
                               <MarkdownViewer
                                 content={block.content}
                                 fontSizeClass={FONT_SIZES[fontSize]}
+                                themeKey={themeKey}
                               />
                             )}
                           </div>
                         ))}
                         {editMode && (
-                          <button
-                            onClick={() =>
-                              setTempTopicData({
-                                ...tempTopicData,
-                                blocks: [
-                                  ...tempTopicData.blocks,
-                                  { id: generateId(), content: "" },
-                                ],
-                              })
-                            }
-                            className="w-full py-4 border-2 border-dashed border-t-border rounded-xl text-t-muted hover:border-t-accent hover:text-t-accent transition flex items-center justify-center gap-2"
-                          >
-                            <Icon name="plus" /> Add Content Block
-                          </button>
+                          <div className="space-y-4">
+                            <button
+                              onClick={() =>
+                                setTempTopicData({
+                                  ...tempTopicData,
+                                  blocks: [
+                                    ...tempTopicData.blocks,
+                                    { id: generateId(), content: "" },
+                                  ],
+                                })
+                              }
+                              className="w-full py-4 border-2 border-dashed border-t-border rounded-xl text-t-muted hover:border-t-accent hover:text-t-accent transition flex items-center justify-center gap-2"
+                            >
+                              <Icon name="plus" /> Add Content Block
+                            </button>
+                          </div>
                         )}
                       </div>
                     )}
                   </div>
                 ) : (
-                  <div className="h-[50vh] flex flex-col items-center justify-center text-t-muted">
-                    <Icon name="layout" size={64} className="mb-4 opacity-20" />
-                    <p>Select a topic from the menu</p>
+                  <div className="h-[50vh] flex flex-col items-center justify-center text-t-muted gap-3 text-center">
+                    <Icon name="book-open" size={56} className="opacity-25" />
+                    <p className="text-sm">Select a topic from the menu or create a new one</p>
+                    <button
+                      onClick={() => handleCreateTopic()}
+                      className="mt-1 px-4 py-2 rounded-xl bg-t-accent text-t-accent-fg text-sm font-medium shadow hover:brightness-110 transition flex items-center gap-2"
+                    >
+                      <Icon name="plus" size={16} /> New Topic
+                    </button>
                   </div>
                 )}
               </main>
@@ -2233,25 +3043,61 @@
               </button>
             )}
 
+            {/* TOAST */}
+            {toastMessage && (
+              <div className="fixed bottom-16 right-4 z-[80] rounded-xl border border-t-border bg-t-surface/95 px-3.5 py-2 shadow-xl backdrop-blur-xl text-xs font-medium text-t-text animate-slide-in">
+                {toastMessage}
+              </div>
+            )}
+
             {/* TIMER */}
             {activeTopic && (
               <div
-                className="fixed bottom-4 right-4 z-[70] rounded-full border border-t-border bg-t-surface/95 px-3 py-2 shadow-2xl backdrop-blur-xl text-t-muted flex items-center gap-2 text-xs font-medium cursor-pointer select-none"
+                className="fixed bottom-4 right-4 z-[70] rounded-full border border-t-border bg-t-surface/95 px-3 py-1.5 shadow-2xl backdrop-blur-xl text-t-muted flex items-center gap-2 text-xs font-medium cursor-pointer select-none"
                 title={
                   timerRunning
                     ? "Double-click to pause, triple-click to reset"
-                    : "Click to resume, triple-click to reset"
+                    : "Double-click to resume, triple-click to reset"
                 }
                 onClick={handleTimerClick}
               >
-                <Icon name="clock" size={14} />
+                <Icon
+                  name="clock"
+                  size={13}
+                  className={timerRunning ? "text-t-accent" : "opacity-60"}
+                />
                 <span
-                  className="min-w-[2.5rem] text-center font-mono"
+                  className="min-w-[2.5rem] text-center font-mono text-t-text"
                   aria-label="Topic timer"
                 >
                   {Math.floor(timerSeconds / 60)}:
                   {String(timerSeconds % 60).padStart(2, "0")}
                 </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (timerRunning) pauseTimer();
+                    else resumeTimer();
+                  }}
+                  className="hidden md:inline-flex p-0.5 rounded-full hover:bg-t-border hover:text-t-text transition"
+                  title={timerRunning ? "Pause timer" : "Resume timer"}
+                  aria-label={timerRunning ? "Pause timer" : "Resume timer"}
+                >
+                  <Icon name={timerRunning ? "pause" : "play"} size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    resetTimer();
+                  }}
+                  className="hidden md:inline-flex p-0.5 rounded-full hover:bg-t-border hover:text-t-text transition"
+                  title="Reset timer"
+                  aria-label="Reset timer"
+                >
+                  <Icon name="rotate-ccw" size={12} />
+                </button>
               </div>
             )}
 
@@ -2266,6 +3112,10 @@
               onExport={handleExport}
               blobAnimationEnabled={blobAnimationEnabled}
               onSetBlobAnimation={setBlobAnimationEnabled}
+              isOnline={isOnline}
+              swReady={swReady}
+              onRefreshOfflineCache={handleRefreshOfflineCache}
+              cacheRefreshState={cacheRefreshState}
             />
 
             {/* Custom Dialog for Alerts and Confirms */}
@@ -2336,20 +3186,31 @@
               onDrop(topic.id);
             }}
           >
-            <div className="flex items-center gap-3 overflow-hidden flex-1">
+            <div className="flex items-center gap-2.5 overflow-hidden flex-1">
               <Icon name={topic.icon} size={16} />
               <span className="truncate text-sm font-medium select-none">
                 {topic.title}
               </span>
+              {topic.completed && (
+                <Icon
+                  name="check-circle-2"
+                  size={13}
+                  className={
+                    topic.id === activeId
+                      ? "text-white/90"
+                      : "text-emerald-500"
+                  }
+                />
+              )}
               {topic.children.length > 0 && (
                 <span
-                  className={`text-[10px] px-1.5 rounded-full ${topic.id === activeId ? "bg-white/20" : "bg-t-border text-t-muted"}`}
+                  className={`text-[10px] px-1.5 rounded-full shrink-0 ${topic.id === activeId ? "bg-white/20" : "bg-t-border text-t-muted"}`}
                 >
                   {topic.children.length}
                 </span>
               )}
             </div>
-            <div className="flex items-center md:opacity-0 md:group-hover:opacity-100 transition-opacity gap-1">
+            <div className="flex items-center opacity-80 md:opacity-0 md:group-hover:opacity-100 transition-opacity gap-1">
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -2366,6 +3227,7 @@
                   onDelete();
                 }}
                 className={`p-1 rounded hidden md:block ${topic.id === activeId ? "hover:bg-white/20" : "hover:bg-t-border hover:text-red-500"}`}
+                title="Delete topic"
               >
                 <Icon name="trash-2" size={14} />
               </button>
