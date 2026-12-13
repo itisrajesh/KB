@@ -14,7 +14,7 @@
     />
 
     <!-- PWA manifest -->
-    <link rel="manifest" href="manifest.json?v=3" />
+    <link rel="manifest" href="manifest.json?v=4" />
     <meta name="theme-color" content="#F9FAFB" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -242,9 +242,12 @@
         scrollbar-width: thin;
         scrollbar-color: var(--border) transparent;
         background-color: var(--bg);
+        min-height: 100%;
       }
       body {
         background-color: var(--bg);
+        min-height: 100vh;
+        min-height: 100dvh;
         padding-bottom: env(safe-area-inset-bottom);
       }
       pre[class*="language-"] {
@@ -3105,7 +3108,8 @@
             {/* TIMER */}
             {activeTopic && (
               <div
-                className="fixed bottom-4 right-4 z-[70] rounded-full border border-t-border bg-t-surface/95 px-3 py-1.5 shadow-2xl backdrop-blur-xl text-t-muted flex items-center gap-2 text-xs font-medium cursor-pointer select-none"
+                className="fixed right-4 z-[70] rounded-full border border-t-border bg-t-surface/95 px-3 py-1.5 shadow-2xl backdrop-blur-xl text-t-muted flex items-center gap-2 text-xs font-medium cursor-pointer select-none"
+                style={{ bottom: "calc(1rem + env(safe-area-inset-bottom))" }}
                 title={
                   timerRunning
                     ? "Double-click to pause, triple-click to reset"

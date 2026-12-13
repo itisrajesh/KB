@@ -1,11 +1,11 @@
-const CACHE_NAME = 'kb-cache-v6';
-const DYNAMIC_CACHE = 'kb-dynamic-v6';
+const CACHE_NAME = 'kb-cache-v7';
+const DYNAMIC_CACHE = 'kb-dynamic-v7';
 
 const CORE_SHELL_URLS = [
   './',
   './index.html',
   './manifest.json',
-  './manifest.json?v=3',
+  './manifest.json?v=4',
   './icons/icon-192.svg',
   './icons/icon-512.svg',
 ];
