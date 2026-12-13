@@ -14,7 +14,7 @@
     />
 
     <!-- PWA manifest -->
-    <link rel="manifest" href="manifest.json" />
+    <link rel="manifest" href="manifest.json?v=3" />
     <meta name="theme-color" content="#F9FAFB" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -241,6 +241,11 @@
       html {
         scrollbar-width: thin;
         scrollbar-color: var(--border) transparent;
+        background-color: var(--bg);
+      }
+      body {
+        background-color: var(--bg);
+        padding-bottom: env(safe-area-inset-bottom);
       }
       pre[class*="language-"] {
         background: var(--surface) !important;
@@ -1478,11 +1483,15 @@
             if (document.body) {
               document.body.style.backgroundColor = theme.colors["--bg"];
             }
-            const themeMeta = document.querySelector(
+            let themeMeta = document.querySelector(
               'meta[name="theme-color"]',
             );
-            if (themeMeta && theme.colors["--bg"]) {
-              themeMeta.setAttribute("content", theme.colors["--bg"]);
+            if (theme.colors["--bg"]) {
+              if (themeMeta) themeMeta.remove();
+              themeMeta = document.createElement("meta");
+              themeMeta.name = "theme-color";
+              themeMeta.content = theme.colors["--bg"];
+              document.head.appendChild(themeMeta);
             }
             const appleMeta = document.querySelector(
               'meta[name="apple-mobile-web-app-status-bar-style"]',

@@ -2,6 +2,7 @@
   "name": "Knowledge Base",
   "short_name": "KB",
   "description": "Your personal knowledge base and note-taking app",
+  "id": "./index.html",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
