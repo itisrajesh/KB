@@ -1,5 +1,5 @@
-const CACHE_NAME = 'kb-cache-v4';
-const DYNAMIC_CACHE = 'kb-dynamic-v4';
+const CACHE_NAME = 'kb-cache-v5';
+const DYNAMIC_CACHE = 'kb-dynamic-v5';
 
 const CORE_SHELL_URLS = [
   './',

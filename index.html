@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Knowledge Base</title>
     <link
       rel="icon"
@@ -15,12 +15,44 @@
 
     <!-- PWA manifest -->
     <link rel="manifest" href="manifest.json" />
-    <meta name="theme-color" content="#2563EB" />
+    <meta name="theme-color" content="#F9FAFB" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Knowledge Base" />
     <link rel="apple-touch-icon" href="icons/icon-192.svg" />
+    <script>
+      (function () {
+        var bootThemes = {
+          paper: { bg: "#F9FAFB", surface: "#FFFFFF", text: "#1F2937", dark: false },
+          night: { bg: "#111827", surface: "#1F2937", text: "#F9FAFB", dark: true },
+          forest: { bg: "#ECFDF5", surface: "#D1FAE5", text: "#064E3B", dark: false },
+          cyberpunk: { bg: "#0f0e17", surface: "#23212d", text: "#fffffe", dark: true },
+          terminal: { bg: "#000000", surface: "#171717", text: "#E5E5E5", dark: true },
+          sunset: { bg: "#FFF7ED", surface: "#FFEDD5", text: "#7C2D12", dark: false },
+          ocean: { bg: "#ECFEFF", surface: "#CFFAFE", text: "#083344", dark: false },
+          rose: { bg: "#FFF1F2", surface: "#FFE4E6", text: "#881337", dark: false },
+          dracula: { bg: "#282A36", surface: "#44475A", text: "#F8F8F2", dark: true },
+          matrix: { bg: "#020617", surface: "#020617", text: "#4ADE80", dark: true },
+          ember: { bg: "#1C1917", surface: "#292524", text: "#F5F5F4", dark: true }
+        };
+        try {
+          var raw = localStorage.getItem("kb_theme");
+          var key = raw ? JSON.parse(raw) : "paper";
+          var t = bootThemes[key] || bootThemes.paper;
+          var root = document.documentElement;
+          root.style.setProperty("--bg", t.bg);
+          root.style.setProperty("--surface", t.surface);
+          root.style.setProperty("--text", t.text);
+          root.style.backgroundColor = t.bg;
+          root.style.colorScheme = t.dark ? "dark" : "light";
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", t.bg);
+          var appleMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+          if (appleMeta) appleMeta.setAttribute("content", t.dark ? "black-translucent" : "default");
+        } catch (e) {}
+      })();
+    </script>
 
     <script
       crossorigin
@@ -1429,26 +1461,36 @@
             if (key !== "--prism") root.style.setProperty(key, val);
           });
           document.getElementById("prism-theme").href = theme.colors["--prism"];
-          const mermaidTheme =
+          const isDarkTheme =
             themeKey === "night" ||
             themeKey === "cyberpunk" ||
             themeKey === "dracula" ||
             themeKey === "matrix" ||
             themeKey === "terminal" ||
-            themeKey === "ember"
-              ? "dark"
-              : "default";
+            themeKey === "ember";
+          const mermaidTheme = isDarkTheme ? "dark" : "default";
           if (window.mermaid) {
             mermaid.initialize({ startOnLoad: false, theme: mermaidTheme });
           }
           try {
+            root.style.backgroundColor = theme.colors["--bg"];
+            root.style.colorScheme = isDarkTheme ? "dark" : "light";
+            if (document.body) {
+              document.body.style.backgroundColor = theme.colors["--bg"];
+            }
             const themeMeta = document.querySelector(
               'meta[name="theme-color"]',
             );
-            if (themeMeta && theme.colors["--surface-glass"]) {
-              themeMeta.setAttribute(
+            if (themeMeta && theme.colors["--bg"]) {
+              themeMeta.setAttribute("content", theme.colors["--bg"]);
+            }
+            const appleMeta = document.querySelector(
+              'meta[name="apple-mobile-web-app-status-bar-style"]',
+            );
+            if (appleMeta) {
+              appleMeta.setAttribute(
                 "content",
-                theme.colors["--surface-glass"],
+                isDarkTheme ? "black-translucent" : "default",
               );
             }
           } catch (e) {}
@@ -1585,11 +1627,7 @@
         };
 
         const selectTopic = (topicId) => {
-          if (topicId === activeTopicId) {
-            setActiveTopicId(null);
-            setViewPath([]);
-            resetTimer();
-          } else {
+          if (topicId !== activeTopicId) {
             setActiveTopicId(topicId);
             resetTimer();
           }
@@ -1847,13 +1885,17 @@
         const handleDrillDown = (id) => {
           resetTimer();
           if (searchQuery) {
-            setViewPath([...viewPath, id]);
+            setViewPath((prev) =>
+              prev[prev.length - 1] === id ? prev : [...prev, id],
+            );
             return;
           }
           setPrevSidebarList(currentSidebarList);
           setNavDirection("forward");
           setAnimatingSidebar(true);
-          setViewPath([...viewPath, id]);
+          setViewPath((prev) =>
+            prev[prev.length - 1] === id ? prev : [...prev, id],
+          );
           setTimeout(() => {
             setAnimatingSidebar(false);
             setPrevSidebarList([]);
@@ -1862,13 +1904,13 @@
 
         const handleBack = () => {
           if (searchQuery) {
-            setViewPath(viewPath.slice(0, -1));
+            setViewPath((prev) => prev.slice(0, -1));
             return;
           }
           setPrevSidebarList(currentSidebarList);
           setNavDirection("back");
           setAnimatingSidebar(true);
-          setViewPath(viewPath.slice(0, -1));
+          setViewPath((prev) => prev.slice(0, -1));
           setTimeout(() => {
             setAnimatingSidebar(false);
             setPrevSidebarList([]);
@@ -2470,7 +2512,8 @@
                                     setDraggedId(null);
                                     setDragOverId(null);
                                   }}
-                                  onClick={() => {
+                                  onClick={(e) => {
+                                    if (e && e.detail >= 2) return;
                                     selectTopic(topic.id);
                                     setEditMode(false);
                                     setViewMode("content");
